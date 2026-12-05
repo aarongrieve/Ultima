@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { supabase } from '../../lib/supabase'
+import { api, errMsg } from '../../lib/api'
 import type { Availability, OperatorCompany, OperatorFilter, OperatorRank } from '../../lib/types'
 import { availabilityLabel, rankLabel } from '../../lib/types'
 import { daysUntil, fmtDate } from '../../lib/format'
@@ -36,18 +36,13 @@ export default function Operators() {
   }
 
   useEffect(() => {
-    Promise.all([
-      supabase
-        .from('operator_companies')
-        .select('id, company_name, archived, availability, rank, duty_contact_name, duty_phone, duty_email, base_postcode, dispatch_postcode, dispatch_latitude, profile_last_confirmed_at, legacy_member_numbers, company_filters(filter_id, link)')
-        .order('company_name'),
-      supabase.from('operator_filters').select('*').eq('archived', false).order('category').order('name'),
-    ]).then(([c, f]) => {
-      if (c.error) setError(c.error.message)
-      setRows((c.data as Row[]) ?? [])
-      setFilters((f.data as OperatorFilter[]) ?? [])
-      setLoading(false)
-    })
+    Promise.all([api.get<Row[]>('/admin/operators'), api.get<OperatorFilter[]>('/filters')])
+      .then(([c, f]) => {
+        setRows(c)
+        setFilters(f.filter((x) => !x.archived))
+      })
+      .catch((e) => setError(errMsg(e)))
+      .finally(() => setLoading(false))
   }, [])
 
   const visible = useMemo(() => {
@@ -82,9 +77,12 @@ export default function Operators() {
   async function addOperator() {
     const name = window.prompt('Company name')
     if (!name?.trim()) return
-    const { data, error } = await supabase.from('operator_companies').insert({ company_name: name.trim() }).select('id').single()
-    if (error) setError(error.message)
-    else navigate(`/operators/${data.id}`)
+    try {
+      const { id } = await api.post<{ id: string }>('/admin/operators', { company_name: name.trim() })
+      navigate(`/operators/${id}`)
+    } catch (e) {
+      setError(errMsg(e))
+    }
   }
 
   return (

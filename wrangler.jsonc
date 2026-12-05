@@ -1,10 +1,32 @@
 {
-  // Cloudflare Workers static-assets deploy. The app is a single-page app,
-  // so unknown paths fall back to index.html.
+  // Ultima on Cloudflare: one Worker serves the React app (static assets) and the /api.
+  "$schema": "node_modules/wrangler/config-schema.json",
   "name": "ultima",
+  "main": "worker/index.ts",
   "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application"
-  }
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ultima",
+      // Replace with the id printed by: npx wrangler d1 create ultima
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "ultima-files" }],
+  "triggers": { "crons": ["0 8 * * *"] },
+  "vars": {
+    // Change to your live address (or custom domain) once deployed.
+    "APP_URL": "https://ultima.example.workers.dev",
+    "EMAIL_FROM": "Ultima <onboarding@resend.dev>"
+  },
+  "observability": { "enabled": true }
+  // Secrets (set with: npx wrangler secret put NAME): RESEND_API_KEY, GEOAPIFY_API_KEY
 }

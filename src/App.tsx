@@ -1,10 +1,9 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { AuthProvider, useAuth } from './lib/auth'
-import { supabaseConfigured } from './lib/supabase'
 import Layout from './components/Layout'
 import Login from './pages/Login'
-import SetPassword from './pages/SetPassword'
+import Verify from './pages/Verify'
 import Dashboard from './pages/admin/Dashboard'
 import Operators from './pages/admin/Operators'
 import OperatorDetail from './pages/admin/OperatorDetail'
@@ -34,18 +33,18 @@ function Guard({ allow, children }: { allow: boolean; children: ReactNode }) {
 }
 
 function AppRoutes() {
-  const { session, loading, isStaff, canDispatch, isOperator } = useAuth()
+  const { me, loading, isStaff, canDispatch, isOperator } = useAuth()
   if (loading) return <div className="p-10 text-sm text-slate-500">Loading…</div>
-  if (!session)
+  if (!me)
     return (
       <Routes>
-        <Route path="/set-password" element={<SetPassword />} />
+        <Route path="/auth/verify" element={<Verify />} />
         <Route path="*" element={<Login />} />
       </Routes>
     )
   return (
     <Routes>
-      <Route path="/set-password" element={<SetPassword />} />
+      <Route path="/auth/verify" element={<Navigate to="/" replace />} />
       <Route element={<Layout />}>
         <Route index element={<Home />} />
         <Route path="admin" element={<Guard allow={isStaff}><Dashboard /></Guard>} />
@@ -65,13 +64,6 @@ function AppRoutes() {
 }
 
 export default function App() {
-  if (!supabaseConfigured)
-    return (
-      <div className="mx-auto max-w-lg p-10 text-sm">
-        <h1 className="text-xl font-semibold">Ultima isn't connected to a database yet</h1>
-        <p className="mt-2 text-slate-600">Copy <code>.env.example</code> to <code>.env</code> and fill in your Supabase URL and anon key, then restart.</p>
-      </div>
-    )
   return (
     <AuthProvider>
       <BrowserRouter>

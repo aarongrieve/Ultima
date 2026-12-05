@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { supabase } from '../../lib/supabase'
+import { api, errMsg } from '../../lib/api'
 import type { Availability } from '../../lib/types'
 import { availabilityLabel } from '../../lib/types'
 import { fmtDate } from '../../lib/format'
@@ -27,10 +27,12 @@ export default function MyCompany() {
   const [saved, setSaved] = useState(false)
 
   async function load() {
-    const { data, error } = await supabase.rpc('my_company')
-    if (error) setError(error.message)
-    setC(data as MyCompanyData | null)
-    setForm({})
+    try {
+      setC(await api.get<MyCompanyData>('/portal/company'))
+      setForm({})
+    } catch (e) {
+      setError(errMsg(e))
+    }
   }
   useEffect(() => { load() }, [])
 
@@ -42,8 +44,11 @@ export default function MyCompany() {
 
   async function save() {
     setError(null)
-    const { error } = await supabase.rpc('update_my_company', { p: form })
-    if (error) return setError(error.message)
+    try {
+      await api.patch('/portal/company', form)
+    } catch (e) {
+      return setError(errMsg(e))
+    }
     setSaved(true)
     setTimeout(() => setSaved(false), 2500)
     load()

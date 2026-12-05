@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { supabase } from '../../lib/supabase'
+import { api, errMsg } from '../../lib/api'
 import { Card, ErrorText, PageHeader } from '../../components/ui'
 
 type Metrics = Record<string, number | null>
@@ -21,10 +21,7 @@ export default function Dashboard() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    supabase.rpc('admin_metrics').then(({ data, error }) => {
-      if (error) setError(error.message)
-      else setM(data as Metrics)
-    })
+    api.get<Metrics>('/admin/metrics').then(setM).catch((e) => setError(errMsg(e)))
   }, [])
 
   const searches = m?.searches_30d ?? 0

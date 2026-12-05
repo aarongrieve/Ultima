@@ -5,7 +5,7 @@ const linkClass = ({ isActive }: { isActive: boolean }) =>
   `block rounded-lg px-3 py-2 text-sm font-medium ${isActive ? 'bg-white/10 text-white' : 'text-slate-300 hover:bg-white/5 hover:text-white'}`
 
 export default function Layout() {
-  const { profile, isStaff, canDispatch, isOperator, signOut } = useAuth()
+  const { me, isStaff, canDispatch, isOperator, signOut } = useAuth()
 
   return (
     <div className="min-h-screen lg:flex">
@@ -26,7 +26,7 @@ export default function Layout() {
           {isOperator && <NavLink to="/portal/documents" className={linkClass}>My documents</NavLink>}
         </nav>
         <div className="hidden border-t border-white/10 px-5 py-4 text-xs text-slate-400 lg:block">
-          <div className="truncate">{profile?.email}</div>
+          <div className="truncate">{me?.email}</div>
           <button onClick={signOut} className="mt-2 text-slate-300 hover:text-white">Sign out</button>
         </div>
       </aside>
@@ -35,7 +35,7 @@ export default function Layout() {
           <Outlet />
         </div>
         <div className="px-4 pb-6 text-xs text-slate-400 lg:hidden">
-          {profile?.email} · <button onClick={signOut} className="underline">Sign out</button>
+          {me?.email} · <button onClick={signOut} className="underline">Sign out</button>
         </div>
       </main>
     </div>

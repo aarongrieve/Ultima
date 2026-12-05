@@ -1,37 +1,60 @@
 import { useEffect, useState } from 'react'
-import { supabase } from '../../lib/supabase'
-import type { AccountRole, Profile } from '../../lib/types'
+import { api, errMsg } from '../../lib/api'
+import { useAuth } from '../../lib/auth'
+import type { AccountRole } from '../../lib/types'
 import { roleLabel } from '../../lib/types'
 import { fmtDate } from '../../lib/format'
 import { Badge, Button, Card, ErrorText, Field, Input, PageHeader, Select } from '../../components/ui'
 
+interface UserRow {
+  id: string
+  email: string
+  account_role: AccountRole | null
+  ultima_admin: boolean
+  dispatcher_access_revoked: boolean
+  current_membership_id: string | null
+  disabled: boolean
+  last_sign_in_at: string | null
+  created_at: string
+}
+
 export default function Users() {
-  const [users, setUsers] = useState<Profile[]>([])
+  const { me } = useAuth()
+  const [users, setUsers] = useState<UserRow[]>([])
   const [error, setError] = useState<string | null>(null)
   const [email, setEmail] = useState('')
   const [role, setRole] = useState<AccountRole>('dispatcher')
   const [notice, setNotice] = useState<string | null>(null)
 
   async function load() {
-    const { data, error } = await supabase.from('profiles').select('*').order('email')
-    if (error) setError(error.message)
-    setUsers((data as Profile[]) ?? [])
+    try {
+      setUsers(await api.get<UserRow[]>('/admin/users'))
+    } catch (e) {
+      setError(errMsg(e))
+    }
   }
   useEffect(() => { load() }, [])
 
-  async function update(id: string, patch: Partial<Profile>) {
-    const { error } = await supabase.from('profiles').update(patch).eq('id', id)
-    if (error) setError(error.message)
-    else load()
+  async function update(id: string, patch: Record<string, unknown>) {
+    try {
+      await api.patch(`/admin/users/${id}`, patch)
+      setError(null)
+      load()
+    } catch (e) {
+      setError(errMsg(e))
+    }
   }
 
   async function invite() {
     setNotice(null)
-    const { data, error } = await supabase.functions.invoke('invite-staff', { body: { email, account_role: role } })
-    if (error || data?.error) return setError(data?.error ?? error?.message ?? 'Invite failed')
-    setNotice(`Invite sent to ${email}`)
-    setEmail('')
-    load()
+    try {
+      const res = await api.post<{ ok: true; devLink?: string }>('/admin/users/invite', { email, account_role: role })
+      setNotice(res.devLink ? `Invite link (dev): ${res.devLink}` : `Invite sent to ${email}`)
+      setEmail('')
+      load()
+    } catch (e) {
+      setError(errMsg(e))
+    }
   }
 
   return (
@@ -51,35 +74,39 @@ export default function Users() {
           </Field>
           <Button onClick={invite} disabled={!email}>Send invite</Button>
         </div>
-        {notice && <p className="mt-3 text-sm text-emerald-700">{notice}</p>}
+        {notice && <p className="mt-3 break-all text-sm text-emerald-700">{notice}</p>}
         <p className="mt-3 text-xs text-slate-500">Operators are invited from their company page, so their login is linked to the right company.</p>
       </Card>
       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
         <table className="min-w-full divide-y divide-slate-200 text-sm">
           <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-            <tr><th className="px-4 py-3">Email</th><th className="px-4 py-3">Role</th><th className="px-4 py-3">Access</th><th className="px-4 py-3">Joined</th></tr>
+            <tr><th className="px-4 py-3">Email</th><th className="px-4 py-3">Role</th><th className="px-4 py-3">Access</th><th className="px-4 py-3">Last signed in</th></tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {users.map((u) => (
-              <tr key={u.id}>
-                <td className="px-4 py-3">{u.email}{u.current_membership_id && <span className="ml-2"><Badge tone="blue">Operator portal</Badge></span>}</td>
-                <td className="px-4 py-3">
-                  <Select value={u.account_role ?? ''} onChange={(e) => update(u.id, { account_role: (e.target.value || null) as AccountRole | null, ultima_admin: ['admin', 'super_admin'].includes(e.target.value) })} className="w-40">
-                    <option value="">No role</option>
-                    {Object.entries(roleLabel).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                  </Select>
-                </td>
-                <td className="px-4 py-3">
-                  {u.account_role === 'dispatcher' && (
-                    <button className={`text-xs hover:underline ${u.dispatcher_access_revoked ? 'text-emerald-700' : 'text-red-600'}`} onClick={() => update(u.id, { dispatcher_access_revoked: !u.dispatcher_access_revoked })}>
-                      {u.dispatcher_access_revoked ? 'Restore dispatch access' : 'Revoke dispatch access'}
-                    </button>
-                  )}
-                  {u.ultima_admin && <Badge tone="green">Staff</Badge>}
-                </td>
-                <td className="px-4 py-3 text-xs text-slate-500">{fmtDate(u.created_at)}</td>
-              </tr>
-            ))}
+            {users.map((u) => {
+              const self = u.id === me?.id
+              return (
+                <tr key={u.id} className={u.disabled ? 'opacity-50' : ''}>
+                  <td className="px-4 py-3">{u.email}{u.current_membership_id && <span className="ml-2"><Badge tone="blue">Operator portal</Badge></span>}{self && <span className="ml-2 text-xs text-slate-400">(you)</span>}</td>
+                  <td className="px-4 py-3">
+                    <Select disabled={self} value={u.account_role ?? ''} onChange={(e) => update(u.id, { account_role: e.target.value || null })} className="w-40">
+                      <option value="">No role</option>
+                      {Object.entries(roleLabel).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                    </Select>
+                  </td>
+                  <td className="space-x-3 px-4 py-3 text-xs">
+                    {u.ultima_admin && <Badge tone="green">Staff</Badge>}
+                    {u.account_role === 'dispatcher' && (
+                      <button className={`hover:underline ${u.dispatcher_access_revoked ? 'text-emerald-700' : 'text-red-600'}`} onClick={() => update(u.id, { dispatcher_access_revoked: !u.dispatcher_access_revoked })}>
+                        {u.dispatcher_access_revoked ? 'Restore dispatch access' : 'Revoke dispatch access'}
+                      </button>
+                    )}
+                    {!self && <button className="text-slate-600 hover:underline" onClick={() => update(u.id, { disabled: !u.disabled })}>{u.disabled ? 'Enable login' : 'Disable login'}</button>}
+                  </td>
+                  <td className="px-4 py-3 text-xs text-slate-500">{u.last_sign_in_at ? fmtDate(u.last_sign_in_at) : 'Never'}</td>
+                </tr>
+              )
+            })}
           </tbody>
         </table>
       </div>

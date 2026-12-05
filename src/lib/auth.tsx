@@ -1,62 +1,58 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
-import type { Session } from '@supabase/supabase-js'
-import { supabase } from './supabase'
-import type { Profile } from './types'
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import { api } from './api'
+import type { AccountRole } from './types'
+
+export interface Me {
+  id: string
+  email: string
+  full_name: string | null
+  account_role: AccountRole | null
+  isStaff: boolean
+  canDispatch: boolean
+  isOperator: boolean
+  company_admin: boolean
+}
 
 interface AuthState {
-  session: Session | null
-  profile: Profile | null
+  me: Me | null
   loading: boolean
   isStaff: boolean
   canDispatch: boolean
   isOperator: boolean
-  refreshProfile: () => Promise<void>
+  refresh: () => Promise<void>
   signOut: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthState | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<Session | null>(null)
-  const [profile, setProfile] = useState<Profile | null>(null)
+  const [me, setMe] = useState<Me | null>(null)
   const [loading, setLoading] = useState(true)
 
-  async function loadProfile(userId: string | undefined) {
-    if (!userId) {
-      setProfile(null)
-      return
+  const refresh = useCallback(async () => {
+    try {
+      const { user } = await api.get<{ user: Me | null }>('/me')
+      setMe(user)
+    } catch {
+      setMe(null)
     }
-    const { data } = await supabase.from('profiles').select('*').eq('id', userId).maybeSingle()
-    setProfile((data as Profile) ?? null)
-  }
-
-  useEffect(() => {
-    supabase.auth.getSession().then(async ({ data }) => {
-      setSession(data.session)
-      await loadProfile(data.session?.user.id)
-      setLoading(false)
-    })
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, s) => {
-      setSession(s)
-      // Defer the query so it doesn't run inside the auth callback.
-      setTimeout(() => loadProfile(s?.user.id), 0)
-    })
-    return () => sub.subscription.unsubscribe()
+    setLoading(false)
   }, [])
 
-  const role = profile?.account_role ?? null
-  const isStaff = Boolean(profile?.ultima_admin && (role === 'admin' || role === 'super_admin' || role === null))
-  const isDispatcher = role === 'dispatcher' && !profile?.dispatcher_access_revoked
+  useEffect(() => {
+    refresh()
+  }, [refresh])
+
   const value: AuthState = {
-    session,
-    profile,
+    me,
     loading,
-    isStaff,
-    canDispatch: isStaff || isDispatcher,
-    isOperator: Boolean(profile?.current_membership_id),
-    refreshProfile: () => loadProfile(session?.user.id),
+    isStaff: Boolean(me?.isStaff),
+    canDispatch: Boolean(me?.canDispatch),
+    isOperator: Boolean(me?.isOperator),
+    refresh,
     signOut: async () => {
-      await supabase.auth.signOut()
+      await api.post('/auth/logout')
+      setMe(null)
     },
   }
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

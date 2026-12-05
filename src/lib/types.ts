@@ -5,17 +5,6 @@ export type CalloutStatus = 'awaiting_assignment' | 'assigned' | 'escalated'
 export type ReviewStatus = 'draft' | 'in_review' | 'approved' | 'rejected' | 'superseded'
 export type FilterLink = 'service' | 'equipped_for' | 'experienced_in'
 
-export interface Profile {
-  id: string
-  email: string
-  full_name: string | null
-  account_role: AccountRole | null
-  ultima_admin: boolean
-  dispatcher_access_revoked: boolean
-  current_membership_id: string | null
-  created_at: string
-}
-
 export interface OperatorFilter {
   id: string
   name: string
@@ -98,7 +87,8 @@ export interface Evidence {
   company_id: string
   document_title: string | null
   evidence_summary: string | null
-  file_path: string | null
+  file_key: string | null
+  file_name: string | null
   legacy_file_url: string | null
   document_expiry_date: string | null
   required_for_work: boolean
@@ -107,7 +97,7 @@ export interface Evidence {
   submitted_at: string | null
   renewal_requested_at: string | null
   created_at: string
-  operator_companies?: { company_name: string } | null
+  company_name?: string
 }
 
 export interface Callout {
@@ -123,8 +113,9 @@ export interface Callout {
   escalated_at: string | null
   escalation_note: string | null
   created_at: string
-  dispatch_job_types?: { name: string } | null
-  operator_companies?: { company_name: string; duty_phone: string | null } | null
+  job_type_name: string | null
+  assigned_company_name: string | null
+  assigned_company_phone: string | null
 }
 
 export const availabilityLabel: Record<Availability, string> = {

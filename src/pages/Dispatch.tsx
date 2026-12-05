@@ -1,9 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { supabase } from '../lib/supabase'
+import { api, errMsg } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import type { JobType, OperatorFilter, SearchResult } from '../lib/types'
-import { driveMinutes, lookupPostcode, type PostcodeResult } from '../lib/geo'
 import { fmtDate } from '../lib/format'
 import { AvailabilityBadge, RankBadge } from '../components/badges'
 import { Badge, Button, Card, Empty, ErrorText, Field, Input, Modal, PageHeader, Select } from '../components/ui'
@@ -14,6 +13,8 @@ interface Checks {
 }
 
 type Outcome = 'no_answer' | 'unavailable'
+
+interface PostcodeResult { postcode: string; outcode: string; latitude: number; longitude: number }
 
 export default function Dispatch() {
   const { isStaff } = useAuth()
@@ -31,7 +32,6 @@ export default function Dispatch() {
   const [origin, setOrigin] = useState<PostcodeResult | null>(null)
   const [results, setResults] = useState<SearchResult[] | null>(null)
   const [searchId, setSearchId] = useState<string | null>(null)
-  const [searchStarted, setSearchStarted] = useState<number>(0)
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({})
   const [accepted, setAccepted] = useState<string | null>(null)
   const [closed, setClosed] = useState<string | null>(null)
@@ -42,8 +42,8 @@ export default function Dispatch() {
   const [checks, setChecks] = useState<Checks | null>(null)
 
   useEffect(() => {
-    supabase.from('dispatch_job_types').select('*').eq('archived', false).order('name').then(({ data }) => setJobTypes((data as JobType[]) ?? []))
-    supabase.from('operator_filters').select('*').eq('archived', false).order('category').order('name').then(({ data }) => setFilters((data as OperatorFilter[]) ?? []))
+    api.get<JobType[]>('/job-types').then((j) => setJobTypes(j.filter((x) => !x.archived)))
+    api.get<OperatorFilter[]>('/filters').then((f) => setFilters(f.filter((x) => !x.archived)))
   }, [])
 
   async function search(e?: FormEvent) {
@@ -54,104 +54,73 @@ export default function Dispatch() {
     setOutcomes({})
     setAccepted(null)
     setClosed(null)
-    const p = await lookupPostcode(postcode)
-    if (!p) {
+    let res: { search_id: string; origin: PostcodeResult; results: SearchResult[] }
+    try {
+      res = await api.post('/dispatch/search', {
+        postcode,
+        radius_miles: radius,
+        job_type_id: jobTypeId || null,
+        filter_ids: filterIds,
+        include_unavailable: !hideUnavailable,
+      })
+    } catch (err) {
       setBusy(false)
-      return setError(`We couldn't find "${postcode}". Check the postcode and try again.`)
+      return setError(errMsg(err))
     }
-    setOrigin(p)
-    const { data, error } = await supabase.rpc('search_operators', {
-      p_lat: p.latitude,
-      p_lng: p.longitude,
-      p_radius_miles: radius,
-      p_job_type_id: jobTypeId || null,
-      p_filter_ids: filterIds.length ? filterIds : null,
-      p_include_unavailable: !hideUnavailable,
-    })
-    if (error) {
-      setBusy(false)
-      return setError(error.message)
-    }
-    let rows = (data as SearchResult[]) ?? []
+    let rows = res.results
     if (approvedOnly && jobTypeId) rows = rows.filter((r) => r.approved_for_job)
+    setOrigin(res.origin)
     setResults(rows)
+    setSearchId(res.search_id)
     setBusy(false)
 
-    const jobName = jobTypes.find((j) => j.id === jobTypeId)?.name ?? 'Any approved job type'
-    const { data: s } = await supabase
-      .from('dispatch_searches')
-      .insert({
-        postcode: p.postcode,
-        postcode_district: p.outcode,
-        latitude: p.latitude,
-        longitude: p.longitude,
-        radius_miles: radius,
-        job_type_searched: jobName,
-        coverage_label: `${p.outcode} · ${jobName}`,
-        approved_matches: rows.filter((r) => r.approved_for_job).length,
-        created_by: (await supabase.auth.getUser()).data.user?.id,
-      })
-      .select('id')
-      .single()
-    setSearchId(s?.id ?? null)
-    setSearchStarted(Date.now())
-
     // Drive times load after the list so the dispatcher can start calling straight away.
-    const mins = await driveMinutes(
-      { lat: p.latitude, lng: p.longitude },
-      rows.slice(0, 50).map((r) => ({ id: r.id, lat: r.dispatch_latitude, lng: r.dispatch_longitude })),
-    )
-    if (Object.keys(mins).length) setResults((prev) => prev?.map((r) => ({ ...r, drive_minutes: mins[r.id] ?? null })) ?? prev)
+    const { minutes } = await api
+      .post<{ minutes: Record<string, number> }>('/dispatch/drive-times', {
+        job: { lat: res.origin.latitude, lng: res.origin.longitude },
+        operators: rows.slice(0, 50).map((r) => ({ id: r.id, lat: r.dispatch_latitude, lng: r.dispatch_longitude })),
+      })
+      .catch(() => ({ minutes: {} as Record<string, number> }))
+    if (Object.keys(minutes).length) setResults((prev) => prev?.map((r) => ({ ...r, drive_minutes: minutes[r.id] ?? null })) ?? prev)
   }
 
   async function record(r: SearchResult, outcome: Outcome) {
     if (!searchId) return
     setOutcomes((o) => ({ ...o, [r.id]: outcome }))
-    await supabase.from('dispatch_search_outcomes').upsert({ search_id: searchId, company_id: r.id, outcome })
+    await api.post(`/dispatch/searches/${searchId}/outcome`, { company_id: r.id, outcome }).catch((e) => setError(errMsg(e)))
   }
 
   async function accept(r: SearchResult) {
     if (!searchId) return
-    const minutes = Math.round((Date.now() - searchStarted) / 6000) / 10
-    const { error } = await supabase
-      .from('dispatch_searches')
-      .update({ accepted_company_id: r.id, phone_outcome: 'Accepted', phone_outcome_at: new Date().toISOString(), minutes_to_acceptance: minutes })
-      .eq('id', searchId)
-    if (error) return setError(error.message)
-    setAccepted(r.id)
+    try {
+      await api.post(`/dispatch/searches/${searchId}/accept`, { company_id: r.id })
+      setAccepted(r.id)
+    } catch (e) {
+      setError(errMsg(e))
+    }
   }
 
   async function closeWithoutCover() {
     if (!searchId) return
-    await supabase.from('dispatch_searches').update({ phone_outcome: 'Closed without cover', phone_outcome_at: new Date().toISOString() }).eq('id', searchId)
+    await api.post(`/dispatch/searches/${searchId}/close`)
     setClosed('Search closed without cover. It has been logged for reporting.')
   }
 
   async function createCallout(r: SearchResult) {
     if (!origin) return
     const ref = window.prompt('Job reference (optional)') ?? ''
-    const { data: auth } = await supabase.auth.getUser()
-    const { error } = await supabase.from('callouts').insert({
-      job_reference: ref || null,
-      job_postcode: origin.postcode,
-      latitude: origin.latitude,
-      longitude: origin.longitude,
-      job_type_id: jobTypeId || null,
-      status: 'assigned',
-      assigned_company_id: r.id,
-      assigned_at: new Date().toISOString(),
-      assigned_by: auth.user?.id,
-      created_by: auth.user?.id,
-    })
-    if (error) setError(error.message)
-    else setClosed(`Callout created and assigned to ${r.company_name}.`)
+    try {
+      await api.post('/dispatch/callouts', { job_reference: ref || null, job_postcode: origin.postcode, job_type_id: jobTypeId || null, assigned_company_id: r.id })
+      setClosed(`Callout created and assigned to ${r.company_name}.`)
+    } catch (e) {
+      setError(errMsg(e))
+    }
   }
 
   async function openChecks(r: SearchResult) {
     setChecksFor(r)
     setChecks(null)
-    const { data } = await supabase.rpc('operator_checks', { p_company: r.id })
-    setChecks(data as Checks)
+    setChecks(await api.get<Checks>(`/dispatch/operators/${r.id}/checks`))
   }
 
   const filterName = (id: string) => filters.find((f) => f.id === id)?.name

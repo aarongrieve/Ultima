@@ -9,24 +9,27 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "deploy": "npm run build && wrangler deploy",
-    "db:push": "supabase db push",
-    "functions:deploy": "supabase functions deploy drive-times && supabase functions deploy invite-operator && supabase functions deploy invite-staff && supabase functions deploy request-renewal && supabase functions deploy send-reminders --no-verify-jwt",
-    "import:bubble": "node scripts/import-from-bubble.mjs"
+    "import:bubble": "node scripts/import-from-bubble.mjs",
+    "dev:api": "npm run build && wrangler dev",
+    "db:migrate": "wrangler d1 migrations apply ultima --remote",
+    "db:migrate:local": "wrangler d1 migrations apply ultima --local",
+    "test:security": "node scripts/security-test.mjs",
+    "typecheck": "tsc -b && tsc -p worker/tsconfig.json"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.120.0",
+    "hono": "^4.13.23",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.7"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261203.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "oxlint": "^1.94.0",
-    "supabase": "^3.5.0",
     "tailwindcss": "^4.3.5",
     "typescript": "~7.0.2",
     "vite": "^8.4.0",

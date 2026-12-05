@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { supabase } from '../../lib/supabase'
+import { api, errMsg, fileUrl } from '../../lib/api'
 import type { Evidence } from '../../lib/types'
 import { daysUntil, fmtDate } from '../../lib/format'
 import { ReviewBadge } from '../../components/badges'
@@ -8,13 +8,8 @@ import { Button, Empty, ErrorText, PageHeader } from '../../components/ui'
 
 type Tab = 'review' | 'expiring' | 'all'
 
-export async function openEvidence(e: Pick<Evidence, 'file_path' | 'legacy_file_url'>) {
-  if (e.file_path) {
-    const { data } = await supabase.storage.from('evidence').createSignedUrl(e.file_path, 300)
-    if (data?.signedUrl) window.open(data.signedUrl, '_blank')
-  } else if (e.legacy_file_url) {
-    window.open(e.legacy_file_url.startsWith('//') ? `https:${e.legacy_file_url}` : e.legacy_file_url, '_blank')
-  }
+export function openEvidence(e: Pick<Evidence, 'id'>) {
+  window.open(fileUrl(e.id), '_blank', 'noopener')
 }
 
 export default function DocumentReview() {
@@ -25,14 +20,12 @@ export default function DocumentReview() {
   const [error, setError] = useState<string | null>(null)
 
   async function load() {
-    let q = supabase.from('evidence_submissions').select('*, operator_companies(company_name)').neq('review_status', 'draft')
-    if (company) q = q.eq('company_id', company)
-    if (tab === 'review') q = q.eq('review_status', 'in_review').order('submitted_at')
-    if (tab === 'expiring') q = q.eq('review_status', 'approved').not('document_expiry_date', 'is', null).lte('document_expiry_date', new Date(Date.now() + 60 * 86_400_000).toISOString().slice(0, 10)).order('document_expiry_date')
-    if (tab === 'all') q = q.order('created_at', { ascending: false }).limit(300)
-    const { data, error } = await q
-    if (error) setError(error.message)
-    setRows((data as Evidence[]) ?? [])
+    try {
+      const qs = new URLSearchParams({ tab, ...(company ? { company } : {}) })
+      setRows(await api.get<Evidence[]>(`/admin/evidence?${qs}`))
+    } catch (e) {
+      setError(errMsg(e))
+    }
   }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { load() }, [tab, company])
@@ -40,15 +33,21 @@ export default function DocumentReview() {
   async function decide(e: Evidence, approve: boolean) {
     const reason = approve ? null : window.prompt('Reason for rejecting (shown to the operator)')
     if (!approve && !reason) return
-    const { error } = await supabase.from('evidence_submissions').update({ review_status: approve ? 'approved' : 'rejected', review_reason: reason }).eq('id', e.id)
-    if (error) setError(error.message)
-    else load()
+    try {
+      await api.post(`/admin/evidence/${e.id}/review`, { approve, reason })
+      load()
+    } catch (err) {
+      setError(errMsg(err))
+    }
   }
 
   async function requestRenewal(e: Evidence) {
-    const { data, error } = await supabase.functions.invoke('request-renewal', { body: { evidence_id: e.id } })
-    if (error || data?.error) setError(data?.error ?? error?.message ?? 'Request failed')
-    else load()
+    try {
+      await api.post(`/admin/evidence/${e.id}/renewal`)
+      load()
+    } catch (err) {
+      setError(errMsg(err))
+    }
   }
 
   const tabBtn = (t: Tab, label: string) => (
@@ -79,7 +78,7 @@ export default function DocumentReview() {
                     {e.required_for_work && <span className="text-xs text-slate-500">Required for work</span>}
                   </div>
                   <div className="mt-1 text-sm text-slate-600">
-                    <Link className="text-brand-700 hover:underline" to={`/operators/${e.company_id}`}>{e.operator_companies?.company_name}</Link>
+                    <Link className="text-brand-700 hover:underline" to={`/operators/${e.company_id}`}>{e.company_name}</Link>
                     {' · '}Submitted {fmtDate(e.submitted_at)}{' · '}
                     <span className={d != null && d < 30 ? 'font-medium text-red-600' : ''}>Expires {fmtDate(e.document_expiry_date)}{d != null && ` (${d < 0 ? `${-d} days ago` : `in ${d} days`})`}</span>
                   </div>
@@ -87,7 +86,7 @@ export default function DocumentReview() {
                   {e.review_reason && <p className="mt-1 text-sm text-red-600">Reason: {e.review_reason}</p>}
                 </div>
                 <div className="flex gap-2">
-                  {(e.file_path || e.legacy_file_url) && <Button variant="secondary" onClick={() => openEvidence(e)}>Open file</Button>}
+                  {(e.file_key || e.legacy_file_url) && <Button variant="secondary" onClick={() => openEvidence(e)}>Open file</Button>}
                   {e.review_status === 'in_review' && <>
                     <Button variant="danger" onClick={() => decide(e, false)}>Reject</Button>
                     <Button onClick={() => decide(e, true)}>Approve</Button>

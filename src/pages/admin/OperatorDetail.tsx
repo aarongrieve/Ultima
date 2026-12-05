@@ -1,15 +1,14 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { supabase } from '../../lib/supabase'
+import { api, errMsg } from '../../lib/api'
 import type { Evidence, FilterLink, JobType, OperatorCompany, OperatorFilter } from '../../lib/types'
 import { availabilityLabel, rankLabel } from '../../lib/types'
-import { lookupPostcode } from '../../lib/geo'
 import { fmtDate, fmtDateTime } from '../../lib/format'
 import { AvailabilityBadge, RankBadge, ReviewBadge } from '../../components/badges'
 import { Badge, Button, Card, ErrorText, Field, Input, PageHeader, Select, Textarea } from '../../components/ui'
 
-interface Approval { id: string; job_type_id: string; valid_until: string | null; no_end_date: boolean; dispatch_job_types: { name: string } | null }
-interface Membership { id: string; invitation_email: string | null; invitation_sent_at: string | null; invitation_accepted_at: string | null; active: boolean; company_admin: boolean; profiles: { email: string } | null }
+interface Approval { id: string; job_type_id: string; valid_until: string | null; no_end_date: boolean; job_type_name: string }
+interface Membership { id: string; invitation_email: string | null; invitation_sent_at: string | null; invitation_accepted_at: string | null; active: boolean; company_admin: boolean; member_email: string | null }
 
 const linkLabels: Record<FilterLink, string> = { service: 'Services', equipped_for: 'Equipped for', experienced_in: 'Experienced in' }
 
@@ -28,23 +27,23 @@ export default function OperatorDetail() {
   const [busy, setBusy] = useState(false)
 
   async function load() {
-    const [co, f, jt, ap, ev, mem] = await Promise.all([
-      supabase.from('operator_companies').select('*, company_filters(filter_id, link)').eq('id', id!).single(),
-      supabase.from('operator_filters').select('*').order('category').order('name'),
-      supabase.from('dispatch_job_types').select('*').eq('archived', false).order('name'),
-      supabase.from('operator_approvals').select('id, job_type_id, valid_until, no_end_date, dispatch_job_types(name)').eq('company_id', id!),
-      supabase.from('evidence_submissions').select('*').eq('company_id', id!).order('created_at', { ascending: false }),
-      supabase.from('operator_memberships').select('id, invitation_email, invitation_sent_at, invitation_accepted_at, active, company_admin, profiles:member_id(email)').eq('company_id', id!),
-    ])
-    if (co.error) return setError(co.error.message)
-    setC(co.data as OperatorCompany)
-    setDraft({})
-    setLinks((co.data as OperatorCompany).company_filters ?? [])
-    setFilters((f.data as OperatorFilter[]) ?? [])
-    setJobTypes((jt.data as JobType[]) ?? [])
-    setApprovals((ap.data as unknown as Approval[]) ?? [])
-    setEvidence((ev.data as Evidence[]) ?? [])
-    setMembers((mem.data as unknown as Membership[]) ?? [])
+    try {
+      const [detail, f, jt] = await Promise.all([
+        api.get<{ company: OperatorCompany; approvals: Approval[]; evidence: Evidence[]; members: Membership[] }>(`/admin/operators/${id}`),
+        api.get<OperatorFilter[]>('/filters'),
+        api.get<JobType[]>('/job-types'),
+      ])
+      setC(detail.company)
+      setDraft({})
+      setLinks(detail.company.company_filters ?? [])
+      setApprovals(detail.approvals)
+      setEvidence(detail.evidence)
+      setMembers(detail.members)
+      setFilters(f)
+      setJobTypes(jt.filter((j) => !j.archived))
+    } catch (e) {
+      setError(errMsg(e))
+    }
   }
 
   useEffect(() => {
@@ -65,21 +64,14 @@ export default function OperatorDetail() {
   async function save() {
     setBusy(true)
     setError(null)
-    const patch: Partial<OperatorCompany> = { ...draft }
-    // Re-geocode if the dispatch postcode changed
-    if ('dispatch_postcode' in draft && draft.dispatch_postcode) {
-      const p = await lookupPostcode(draft.dispatch_postcode)
-      if (!p) {
-        setBusy(false)
-        return setError(`Couldn't find the postcode "${draft.dispatch_postcode}". Check it and try again.`)
-      }
-      patch.dispatch_postcode = p.postcode
-      patch.dispatch_latitude = p.latitude
-      patch.dispatch_longitude = p.longitude
+    try {
+      // The server looks up the location when the dispatch postcode changes.
+      await api.patch(`/admin/operators/${c!.id}`, draft)
+    } catch (e) {
+      setBusy(false)
+      return setError(errMsg(e))
     }
-    const { error } = await supabase.from('operator_companies').update(patch).eq('id', c!.id)
     setBusy(false)
-    if (error) return setError(error.message)
     setSaved('Saved')
     setTimeout(() => setSaved(null), 2000)
     load()
@@ -87,37 +79,50 @@ export default function OperatorDetail() {
 
   async function toggleLink(filter_id: string, link: FilterLink) {
     const has = links.some((l) => l.filter_id === filter_id && l.link === link)
-    const res = has
-      ? await supabase.from('company_filters').delete().match({ company_id: c!.id, filter_id, link })
-      : await supabase.from('company_filters').insert({ company_id: c!.id, filter_id, link })
-    if (res.error) return setError(res.error.message)
+    try {
+      await api.post(`/admin/operators/${c!.id}/filters`, { filter_id, link, on: !has })
+    } catch (e) {
+      return setError(errMsg(e))
+    }
     setLinks(has ? links.filter((l) => !(l.filter_id === filter_id && l.link === link)) : [...links, { filter_id, link }])
   }
 
   async function addApproval(job_type_id: string, valid_until: string, no_end_date: boolean) {
-    const { data: auth } = await supabase.auth.getUser()
-    const { error } = await supabase.from('operator_approvals').insert({ company_id: c!.id, job_type_id, valid_until: valid_until || null, no_end_date, reviewed_by: auth.user?.id })
-    if (error) setError(error.message)
-    else load()
+    try {
+      await api.post(`/admin/operators/${c!.id}/approvals`, { job_type_id, valid_until: valid_until || null, no_end_date })
+      load()
+    } catch (e) {
+      setError(errMsg(e))
+    }
   }
 
   async function removeApproval(aid: string) {
     if (!window.confirm('Remove this approval?')) return
-    const { error } = await supabase.from('operator_approvals').delete().eq('id', aid)
-    if (error) setError(error.message)
-    else load()
+    try {
+      await api.del(`/admin/approvals/${aid}`)
+      load()
+    } catch (e) {
+      setError(errMsg(e))
+    }
   }
 
   async function invite(email: string, companyAdmin: boolean) {
-    const { data, error } = await supabase.functions.invoke('invite-operator', { body: { company_id: c!.id, email, company_admin: companyAdmin } })
-    if (error || data?.error) setError(data?.error ?? error?.message ?? 'Invite failed')
-    else load()
+    try {
+      const res = await api.post<{ ok: true; devLink?: string }>(`/admin/operators/${c!.id}/invite`, { email, company_admin: companyAdmin })
+      setSaved(res.devLink ? `Invite link (dev): ${res.devLink}` : `Invite sent to ${email}`)
+      load()
+    } catch (e) {
+      setError(errMsg(e))
+    }
   }
 
   async function setMember(mid: string, patch: Partial<Membership>) {
-    const { error } = await supabase.from('operator_memberships').update(patch).eq('id', mid)
-    if (error) setError(error.message)
-    else load()
+    try {
+      await api.patch(`/admin/memberships/${mid}`, patch)
+      load()
+    } catch (e) {
+      setError(errMsg(e))
+    }
   }
 
   const grouped = filters.reduce<Record<string, OperatorFilter[]>>((acc, f) => {
@@ -134,7 +139,7 @@ export default function OperatorDetail() {
         subtitle={`Last confirmed ${fmtDate(c.profile_last_confirmed_at)} · Updated ${fmtDateTime(c.updated_at)}`}
         actions={
           <>
-            {saved && <span className="self-center text-sm text-emerald-700">{saved}</span>}
+            {saved && <span className="max-w-md self-center break-all text-sm text-emerald-700">{saved}</span>}
             <Button variant="secondary" onClick={() => setField('archived', !v('archived'))}>{v('archived') ? 'Restore' : 'Archive'}</Button>
             <Button onClick={save} disabled={busy || Object.keys(draft).length === 0}>Save changes</Button>
           </>
@@ -239,7 +244,7 @@ export default function OperatorDetail() {
                 return (
                   <li key={a.id} className="flex items-start justify-between gap-2">
                     <div>
-                      <div className="font-medium">{a.dispatch_job_types?.name}</div>
+                      <div className="font-medium">{a.job_type_name}</div>
                       <div className={`text-xs ${expired ? 'text-red-600' : 'text-slate-500'}`}>{a.no_end_date ? 'No end date' : `Valid until ${fmtDate(a.valid_until)}`}</div>
                     </div>
                     <button onClick={() => removeApproval(a.id)} className="text-xs text-red-600 hover:underline">Remove</button>
@@ -271,7 +276,7 @@ export default function OperatorDetail() {
               {members.length === 0 && <li className="text-slate-500">Nobody from this company has portal access.</li>}
               {members.map((m) => (
                 <li key={m.id}>
-                  <div className="font-medium">{m.profiles?.email ?? m.invitation_email}</div>
+                  <div className="font-medium">{m.member_email ?? m.invitation_email}</div>
                   <div className="text-xs text-slate-500">
                     {m.invitation_accepted_at ? `Joined ${fmtDate(m.invitation_accepted_at)}` : m.invitation_sent_at ? `Invited ${fmtDate(m.invitation_sent_at)}` : 'Not invited'}
                     {m.company_admin && ' · company admin'}{!m.active && ' · disabled'}

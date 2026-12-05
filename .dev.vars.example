@@ -1,0 +1,7 @@
+# Copy to .dev.vars for local development (npx wrangler dev). Never commit .dev.vars.
+APP_URL=http://localhost:5173
+# Show sign-in links on screen instead of emailing them (local only).
+DEV_LOGIN_LINKS=true
+# Optional locally:
+# RESEND_API_KEY=
+# GEOAPIFY_API_KEY=
