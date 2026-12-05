@@ -34,7 +34,7 @@ Disabling a user or revoking dispatch access takes effect immediately.
 
 You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up), a free [Resend account](https://resend.com) for sign-in emails, and your Geoapify key (the one in Bubble's API Connector).
 
-1. **Database:** Cloudflare dashboard → Storage & databases → D1 → Create database, name `ultima`. Put the Database ID it shows into `database_id` in `wrangler.jsonc` (it isn't a secret).
+1. **Database:** Cloudflare dashboard → Storage & databases → D1 → Create database, name `ultima`. Its Database ID is already in `wrangler.jsonc`.
 2. **File storage:** R2 → Create bucket, name `ultima-files`.
 3. **Connect the code:** Workers & Pages → Create → Import a repository → `aarongrieve/ultima`.
    - Build command: `npm run build`

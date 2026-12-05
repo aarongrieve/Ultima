@@ -16,7 +16,7 @@
       "binding": "DB",
       "database_name": "ultima",
       // Replace with the id printed by: npx wrangler d1 create ultima
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "29a36856-c5b6-4014-af58-16d288ace173",
       "migrations_dir": "migrations"
     }
   ],
