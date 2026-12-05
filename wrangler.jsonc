@@ -1,0 +1,10 @@
+{
+  // Cloudflare Workers static-assets deploy. The app is a single-page app,
+  // so unknown paths fall back to index.html.
+  "name": "ultima",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  }
+}

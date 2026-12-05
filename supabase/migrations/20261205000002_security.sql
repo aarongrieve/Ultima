@@ -316,3 +316,11 @@ create policy "members read own evidence files" on storage.objects for select
 
 create policy "members upload own evidence files" on storage.objects for insert
   with check (bucket_id = 'evidence' and (storage.foldername(name))[1]::uuid in (select public.my_company_ids()));
+
+-- Called when an invited user first signs in through their link.
+create or replace function public.accept_invitation() returns void
+language sql security definer set search_path = public as $$
+  update operator_memberships set invitation_accepted_at = now()
+  where member_id = auth.uid() and invitation_accepted_at is null;
+$$;
+grant execute on function public.accept_invitation to authenticated;

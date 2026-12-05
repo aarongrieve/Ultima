@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { Button, ErrorText, Field, Input } from '../components/ui'
@@ -8,6 +8,11 @@ export default function SetPassword() {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const navigate = useNavigate()
+
+  useEffect(() => {
+    // Arriving here from an invite link means the invitation was accepted.
+    supabase.rpc('accept_invitation')
+  }, [])
 
   async function submit(e: FormEvent) {
     e.preventDefault()

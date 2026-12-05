@@ -7,7 +7,11 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "deploy": "npm run build && wrangler deploy",
+    "db:push": "supabase db push",
+    "functions:deploy": "supabase functions deploy drive-times && supabase functions deploy invite-operator && supabase functions deploy invite-staff && supabase functions deploy request-renewal && supabase functions deploy send-reminders --no-verify-jwt",
+    "import:bubble": "node scripts/import-from-bubble.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
@@ -25,6 +29,7 @@
     "supabase": "^3.5.0",
     "tailwindcss": "^4.3.5",
     "typescript": "~7.0.2",
-    "vite": "^8.4.0"
+    "vite": "^8.4.0",
+    "wrangler": "^4.171.0"
   }
 }

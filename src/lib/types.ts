@@ -105,6 +105,7 @@ export interface Evidence {
   review_status: ReviewStatus
   review_reason: string | null
   submitted_at: string | null
+  renewal_requested_at: string | null
   created_at: string
   operator_companies?: { company_name: string } | null
 }
