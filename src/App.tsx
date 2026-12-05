@@ -10,6 +10,7 @@ import OperatorDetail from './pages/admin/OperatorDetail'
 import Filters from './pages/admin/Filters'
 import Users from './pages/admin/Users'
 import DocumentReview from './pages/admin/DocumentReview'
+import Import from './pages/admin/Import'
 import Dispatch from './pages/Dispatch'
 import Callouts from './pages/Callouts'
 import MyCompany from './pages/portal/MyCompany'
@@ -34,6 +35,7 @@ function Guard({ allow, children }: { allow: boolean; children: ReactNode }) {
 
 function AppRoutes() {
   const { me, loading, isStaff, canDispatch, isOperator } = useAuth()
+  const isSuperAdmin = isStaff && me?.account_role === 'super_admin'
   if (loading) return <div className="p-10 text-sm text-slate-500">Loading…</div>
   if (!me)
     return (
@@ -53,6 +55,7 @@ function AppRoutes() {
         <Route path="documents" element={<Guard allow={isStaff}><DocumentReview /></Guard>} />
         <Route path="filters" element={<Guard allow={isStaff}><Filters /></Guard>} />
         <Route path="users" element={<Guard allow={isStaff}><Users /></Guard>} />
+        <Route path="import" element={<Guard allow={isSuperAdmin}><Import /></Guard>} />
         <Route path="dispatch" element={<Guard allow={canDispatch}><Dispatch /></Guard>} />
         <Route path="callouts" element={<Guard allow={canDispatch}><Callouts /></Guard>} />
         <Route path="portal" element={<Guard allow={isOperator}><MyCompany /></Guard>} />

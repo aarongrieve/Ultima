@@ -73,7 +73,8 @@ app.get('/files/:evidenceId', async (c) => {
     .first<{ company_id: string; file_key: string | null; file_name: string | null; legacy_file_url: string | null }>()
   if (!ev || !(u.isStaff || u.membership?.company_id === ev.company_id)) throw new HTTPException(404, { message: 'File not found' })
   if (!ev.file_key) {
-    if (ev.legacy_file_url) return c.redirect(ev.legacy_file_url)
+    const legacy = ev.legacy_file_url?.replace(/^failed:/, '')
+    if (legacy && /^https:\/\//.test(legacy)) return c.redirect(legacy)
     throw new HTTPException(404, { message: 'File not found' })
   }
   const obj = await c.env.FILES.get(ev.file_key)

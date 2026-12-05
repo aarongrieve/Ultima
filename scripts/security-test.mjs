@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Checks that each role can reach only what it should. Run against LOCAL dev only:
 //   npx wrangler d1 migrations apply ultima --local
-//   BUBBLE_API_TOKEN=... node scripts/import-from-bubble.mjs --local   (or any local data with the users below)
+//   import data (Import from Bubble page, scripts/import-from-bubble.mjs --local, or any local data with the users below)
 //   npx wrangler dev   (with DEV_LOGIN_LINKS=true in .dev.vars)
 //   node scripts/security-test.mjs
 // Expects local users: a staff admin (ADMIN_EMAIL), an operator company admin (OP_EMAIL), a dispatcher (DISP_EMAIL).
@@ -64,6 +64,9 @@ const detail = await admin.get(`/admin/operators/${target.id}`)
 ok(detail.status === 200 && 'ranking_notes' in detail.json.company, 'admin sees full operator detail')
 ok((await admin.patch(`/admin/operators/${target.id}`, { ranking_notes: 'staff only note', rank: 'preferred' })).status === 200, 'admin edits operator')
 ok((await admin.get('/admin/metrics')).status === 200, 'admin sees metrics')
+ok((await disp.get('/admin/import/status')).status === 403, 'dispatcher blocked from import')
+ok((await op.post('/admin/import/file')).status === 403, 'operator blocked from import')
+ok((await client().get('/admin/import/status')).status === 401, 'signed-out user blocked from import')
 
 // Dispatcher
 ok((await disp.get('/me')).json.user.canDispatch === true, 'dispatcher can dispatch')

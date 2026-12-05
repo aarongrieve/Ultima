@@ -6,7 +6,8 @@ export interface Env {
   EMAIL_FROM?: string
   RESEND_API_KEY?: string
   GEOAPIFY_API_KEY?: string
-  IMPORT_SECRET?: string
+  /** The first super admin. This email can always request a sign-in link and is made super admin on sign-in. */
+  ADMIN_EMAIL?: string
   /** "true" only in local development: sign-in links are returned in the response instead of emailed. */
   DEV_LOGIN_LINKS?: string
   /** Override for testing only; defaults to https://api.postcodes.io */

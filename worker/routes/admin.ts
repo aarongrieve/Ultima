@@ -3,6 +3,7 @@ import { HTTPException } from 'hono/http-exception'
 import { requireStaff, sendSignInLink, type AppEnv } from '../auth'
 import { addDays, bool, lookupPostcode, now, today, uuid } from '../lib'
 import { requestRenewal } from '../reminders'
+import { IMPORT_STEPS, copyNextFile, importPage, type ImportStep } from '../importer'
 
 const admin = new Hono<AppEnv>()
 
@@ -275,6 +276,64 @@ admin.post('/evidence/:id/review', async (c) => {
 admin.post('/evidence/:id/renewal', async (c) => {
   const u = requireStaff(c)
   return c.json(await requestRenewal(c.env, c.req.param('id'), u.id))
+})
+
+// ---------------------------------------------------------------------------
+// Import from Bubble (super admins only). The browser drives the import one
+// page at a time so each request stays well inside the Workers CPU limit.
+// The Bubble token is sent with each request and never stored.
+// ---------------------------------------------------------------------------
+function requireSuperAdmin(c: Parameters<typeof requireStaff>[0]) {
+  const u = requireStaff(c)
+  if (u.account_role !== 'super_admin') throw new HTTPException(403, { message: 'Only super admins can import data' })
+  return u
+}
+
+admin.get('/import/status', async (c) => {
+  requireSuperAdmin(c)
+  const db = c.env.DB
+  const tables = ['operator_filters', 'dispatch_job_types', 'operator_companies', 'users', 'operator_memberships', 'evidence_submissions', 'operator_approvals', 'document_requests', 'dispatch_searches', 'callouts']
+  const counts = await db.batch<{ n: number }>(tables.map((t) => db.prepare(`SELECT COUNT(*) n FROM ${t}`)))
+  const files = await db.prepare(
+    `SELECT SUM(file_key IS NOT NULL) copied,
+            SUM(file_key IS NULL AND legacy_file_url IS NOT NULL AND legacy_file_url NOT LIKE 'failed:%') waiting,
+            SUM(legacy_file_url LIKE 'failed:%') failed
+     FROM evidence_submissions`,
+  ).first<{ copied: number | null; waiting: number | null; failed: number | null }>()
+  return c.json({
+    steps: IMPORT_STEPS,
+    counts: Object.fromEntries(tables.map((t, i) => [t, counts[i].results[0]?.n ?? 0])),
+    files: { copied: files?.copied ?? 0, waiting: files?.waiting ?? 0, failed: files?.failed ?? 0 },
+  })
+})
+
+admin.post('/import/page', async (c) => {
+  requireSuperAdmin(c)
+  const b = await c.req.json<{ app?: string; version?: string; token?: string; step?: string; cursor?: number }>()
+  const app = (b.app ?? '').trim()
+  const token = (b.token ?? '').trim()
+  const devUrl = c.env.DEV_LOGIN_LINKS === 'true' && /^https?:\/\//.test(app) // local testing against a mock Bubble
+  if (!devUrl && !/^[a-z0-9-]+$/i.test(app)) throw new HTTPException(400, { message: 'Enter the Bubble app id, for example ultima-38065' })
+  if (!token) throw new HTTPException(400, { message: 'Enter the Bubble API token' })
+  if (!IMPORT_STEPS.includes(b.step as ImportStep)) throw new HTTPException(400, { message: 'Unknown import step' })
+  const version = b.version === 'live' ? 'live' : 'version-test'
+  try {
+    return c.json(await importPage(c.env, { app, version, token }, b.step as ImportStep, Math.max(0, Number(b.cursor) || 0)))
+  } catch (e) {
+    if (e instanceof HTTPException) throw e
+    throw new HTTPException(502, { message: e instanceof Error ? e.message : 'Import failed' })
+  }
+})
+
+admin.post('/import/file', async (c) => {
+  requireSuperAdmin(c)
+  return c.json(await copyNextFile(c.env))
+})
+
+admin.post('/import/retry-files', async (c) => {
+  requireSuperAdmin(c)
+  const r = await c.env.DB.prepare(`UPDATE evidence_submissions SET legacy_file_url = substr(legacy_file_url, 8) WHERE legacy_file_url LIKE 'failed:%'`).run()
+  return c.json({ reset: r.meta.changes })
 })
 
 export default admin

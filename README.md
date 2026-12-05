@@ -30,52 +30,43 @@ People sign in with a **one-time email link** (no passwords to manage or leak). 
 
 Disabling a user or revoking dispatch access takes effect immediately.
 
-## One-time setup
+## One-time setup (all in the browser, no computer needed)
 
-You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up), a free [Resend account](https://resend.com) and your Geoapify key (the one in Bubble's API Connector).
+You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up), a free [Resend account](https://resend.com) for sign-in emails, and your Geoapify key (the one in Bubble's API Connector).
 
-```bash
-npm install
-npx wrangler login                      # opens the browser
+1. **Database:** Cloudflare dashboard → Storage & databases → D1 → Create database, name `ultima`. Put the Database ID it shows into `database_id` in `wrangler.jsonc` (it isn't a secret).
+2. **File storage:** R2 → Create bucket, name `ultima-files`.
+3. **Connect the code:** Workers & Pages → Create → Import a repository → `aarongrieve/ultima`.
+   - Build command: `npm run build`
+   - Deploy command: `npm run deploy:cloudflare` (creates or updates the tables, then deploys)
+   Every push to `main` now deploys automatically. The app's address is shown on the Worker's page (`https://ultima.<subdomain>.workers.dev`).
+4. **Settings:** Worker → Settings → Variables and Secrets. Add as **Secret**:
+   - `ADMIN_EMAIL`: your email. This address can always sign in and is made super admin.
+   - `RESEND_API_KEY`: from Resend → API Keys. Without it no sign-in emails are sent.
+   - `GEOAPIFY_API_KEY`: for drive times (optional; distances still work without it).
+   Then set `APP_URL` in `wrangler.jsonc` to the app's address (links in emails use it), and `EMAIL_FROM` to an address on a domain you've verified in Resend. Until a domain is verified, Resend only delivers to your own Resend account email.
 
-npx wrangler d1 create ultima           # copy the database_id it prints into wrangler.jsonc
-npx wrangler r2 bucket create ultima-files
-npm run db:migrate                      # creates the tables
-
-npx wrangler secret put RESEND_API_KEY
-npx wrangler secret put GEOAPIFY_API_KEY
-npm run deploy                          # prints your https://ultima.<subdomain>.workers.dev address
-```
-
-Then in `wrangler.jsonc` set `APP_URL` to that address (or your own domain later) and `EMAIL_FROM` to an address on a domain you've verified in Resend, and run `npm run deploy` again.
-
-**Auto-deploy on every push (optional):** Cloudflare dashboard → Workers & Pages → `ultima` → Settings → Build → connect `aarongrieve/ultima`, build command `npm run build`, deploy command `npx wrangler deploy`.
+Keys are typed straight into Cloudflare. They never go in git or in chat.
 
 ### Bring the data across from Bubble
 
-1. In Bubble: **Settings → API**, tick **Enable Data API**, tick every data type, and **Generate a new API token**.
-2. Run (this reads from Bubble only; nothing in Bubble changes):
-   ```bash
-   BUBBLE_API_TOKEN=... npm run import:bubble
-   ```
-   It copies every record into D1 and every document into R2, and can be re-run any time; do it once more just before switching over. Use `BUBBLE_VERSION=live` once the Bubble app has live data.
+1. In Bubble: **Settings → API**, tick **Enable Data API**, tick every data type, and **Generate a new API token**. (This only allows reading; nothing in Bubble changes.)
+2. Sign in to the new app with your `ADMIN_EMAIL`, open **Import from Bubble**, paste the token, choose Test or Live, and press **Start import**. Keep the page open until it says the files are done.
 
-### Make yourself an admin
+It copies every record into D1 and every document into R2 one page at a time, and can be re-run any time (records are updated, not duplicated). Do it once more just before switching over. The token is used for that import only and isn't stored.
 
-If your Bubble user wasn't already an admin:
+Prefer a terminal? `BUBBLE_API_TOKEN=... npm run import:bubble` does the same from a computer.
 
-```bash
-npx wrangler d1 execute ultima --remote --command "UPDATE users SET account_role='super_admin', ultima_admin=1 WHERE email='you@example.com'"
-```
+### Everyone else
 
-(Add `INSERT INTO users (id, email, account_role, ultima_admin) VALUES (lower(hex(randomblob(16))), 'you@example.com', 'super_admin', 1);` first if you don't exist yet.) Everyone else can then be invited from the **Users** page or an operator's page.
+Invite staff and dispatchers from the **Users** page, and operators from each operator's page. People imported from Bubble can sign in with their email straight away.
 
 ## Working on it locally
 
 ```bash
 cp .dev.vars.example .dev.vars          # DEV_LOGIN_LINKS=true shows sign-in links on screen
 npm run db:migrate:local
-BUBBLE_API_TOKEN=... npm run import:bubble -- --local   # optional: copy Bubble data locally
+npm run import:bubble -- --local       # optional: copy Bubble data locally (BUBBLE_API_TOKEN=...)
 npm run dev:api                         # API on http://localhost:8787 (keep running)
 npm run dev                             # app on http://localhost:5173
 npm run test:security                   # role-by-role checks against the local API

@@ -28,5 +28,5 @@
     "EMAIL_FROM": "Ultima <onboarding@resend.dev>"
   },
   "observability": { "enabled": true }
-  // Secrets (set with: npx wrangler secret put NAME): RESEND_API_KEY, GEOAPIFY_API_KEY
+  // Secrets (Cloudflare dashboard → Worker → Settings → Variables and Secrets): ADMIN_EMAIL, RESEND_API_KEY, GEOAPIFY_API_KEY
 }

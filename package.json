@@ -9,6 +9,7 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "deploy": "npm run build && wrangler deploy",
+    "deploy:cloudflare": "wrangler d1 migrations apply ultima --remote && wrangler deploy",
     "import:bubble": "node scripts/import-from-bubble.mjs",
     "dev:api": "npm run build && wrangler dev",
     "db:migrate": "wrangler d1 migrations apply ultima --remote",

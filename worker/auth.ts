@@ -88,9 +88,15 @@ export function requireMember(c: Ctx) {
 }
 
 /** Email a one-time sign-in link. Only for known users or emails with a pending invitation. */
+function isBootstrapAdmin(env: Env, email: string) {
+  const admin = env.ADMIN_EMAIL?.trim().toLowerCase()
+  return !!admin && admin === email.trim().toLowerCase()
+}
+
 export async function sendSignInLink(env: Env, rawEmail: string, purpose: 'sign_in' | 'invite' = 'sign_in') {
   const email = rawEmail.trim().toLowerCase()
   if (!email.includes('@')) return { ok: true }
+  const bootstrap = isBootstrapAdmin(env, email)
 
   const known = await env.DB.prepare(
     `SELECT 1 FROM users WHERE email = ? AND disabled = 0
@@ -98,7 +104,7 @@ export async function sendSignInLink(env: Env, rawEmail: string, purpose: 'sign_
   )
     .bind(email, email)
     .first()
-  if (!known) return { ok: true } // don't reveal which emails exist
+  if (!known && !bootstrap) return { ok: true } // don't reveal which emails exist
 
   const recent = await env.DB.prepare(`SELECT COUNT(*) AS n FROM login_tokens WHERE email = ? AND created_at > ?`)
     .bind(email, new Date(Date.now() - 3_600_000).toISOString())
@@ -142,6 +148,10 @@ export async function verifySignIn(c: Ctx, token: string) {
     const id = uuid()
     await db.prepare(`INSERT INTO users (id, email) VALUES (?, ?)`).bind(id, t.email).run()
     user = { id, current_membership_id: null, account_role: null }
+  }
+
+  if (isBootstrapAdmin(c.env, t.email)) {
+    await db.prepare(`UPDATE users SET account_role = 'super_admin', ultima_admin = 1 WHERE id = ?`).bind(user.id).run()
   }
 
   // Link any pending invitations for this email and mark them accepted.

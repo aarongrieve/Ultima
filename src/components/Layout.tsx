@@ -22,6 +22,7 @@ export default function Layout() {
           {isStaff && <NavLink to="/documents" className={linkClass}>Document review</NavLink>}
           {isStaff && <NavLink to="/filters" className={linkClass}>Filters & job types</NavLink>}
           {isStaff && <NavLink to="/users" className={linkClass}>Users</NavLink>}
+          {me?.account_role === 'super_admin' && <NavLink to="/import" className={linkClass}>Import from Bubble</NavLink>}
           {isOperator && <NavLink to="/portal" end className={linkClass}>My company</NavLink>}
           {isOperator && <NavLink to="/portal/documents" className={linkClass}>My documents</NavLink>}
         </nav>
