@@ -39,7 +39,7 @@ You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up), a fre
 3. **Connect the code:** Workers & Pages → Create → Import a repository → `aarongrieve/ultima`.
    - Build command: `npm run build`
    - Deploy command: `npm run deploy:cloudflare` (creates or updates the tables, then deploys)
-   Every push to `main` now deploys automatically. The app's address is shown on the Worker's page (`https://ultima.<subdomain>.workers.dev`).
+   Every push to `main` now deploys automatically. The app lives at https://ultima.aaron-8a9.workers.dev.
 4. **Settings:** Worker → Settings → Variables and Secrets. Add as **Secret**:
    - `ADMIN_EMAIL`: your email. This address can always sign in and is made super admin.
    - `RESEND_API_KEY`: from Resend → API Keys. Without it no sign-in emails are sent.

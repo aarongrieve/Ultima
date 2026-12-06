@@ -3,6 +3,9 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "ultima",
   "main": "worker/index.ts",
+  "workers_dev": true,
+  // Branch previews would share the live database, so keep them off.
+  "preview_urls": false,
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "assets": {
@@ -24,7 +27,7 @@
   "triggers": { "crons": ["0 8 * * *"] },
   "vars": {
     // Change to your live address (or custom domain) once deployed.
-    "APP_URL": "https://ultima.example.workers.dev",
+    "APP_URL": "https://ultima.aaron-8a9.workers.dev",
     "EMAIL_FROM": "Ultima <onboarding@resend.dev>"
   },
   "observability": { "enabled": true }
